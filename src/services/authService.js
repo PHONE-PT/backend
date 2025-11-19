@@ -1,81 +1,45 @@
-const bcrypt = require('bcrypt');
-const jwt = require('jsonwebtoken');
+
 const db = require('../db');
+const bcrypt = require('bcrypt');
 
-const SALT_ROUNDS = parseInt(process.env.SALT_ROUNDS || '12', 10);
-const JWT_SECRET = process.env.JWT_SECRET || 'replace_me';
-const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '1h';
+const SALT_ROUNDS = Number(process.env.BCRYPT_SALT_ROUNDS) || 10;
 
-async function findUserByUserId(user_id) {
-  const [rows] = await db.query('SELECT * FROM tb_user WHERE user_id = ? LIMIT 1', [user_id]);
-  return rows[0];
-}
+exports.findByEmail = async (email) => {
+  const rows = await db.query('SELECT id, email, name, password, created_at, updated_at FROM tb_user WHERE email = ? LIMIT 1', [email]);
+  return Array.isArray(rows) && rows.length ? rows[0] : null;
+};
 
-async function register({ user_id, user_pw, email, nickname }) {
-  if (!user_id || !user_pw) {
-    const err = new Error('user_id and user_pw are required');
-    err.status = 400;
-    throw err;
+exports.createUser = async ({ email, password, name }) => {
+  if (!email || !password) {
+    const e = new Error('Email and password are required');
+    e.status = 400;
+    throw e;
   }
 
-  const existing = await findUserByUserId(user_id);
+  // check existing
+  const existing = await this.findByEmail(email);
   if (existing) {
-    const err = new Error('user_id already exists');
-    err.status = 409;
-    throw err;
+    const e = new Error('Email already registered');
+    e.status = 409;
+    throw e;
   }
 
-  const hashed = await bcrypt.hash(user_pw, SALT_ROUNDS);
-  const [result] = await db.query(
-    'INSERT INTO tb_user (user_id, user_pw, email, nickname) VALUES (?, ?, ?, ?)',
-    [user_id, hashed, email || null, nickname || null]
-  );
+  const hashed = await bcrypt.hash(password, SALT_ROUNDS);
 
-  return { idx: result.insertId, user_id, email, nickname };
-}
-
-async function login({ user_id, user_pw }) {
-  if (!user_id || !user_pw) {
-    const err = new Error('user_id and user_pw are required');
-    err.status = 400;
-    throw err;
-  }
-
-  const user = await findUserByUserId(user_id);
-  if (!user) {
-    const err = new Error('Invalid credentials');
-    err.status = 401;
-    throw err;
-  }
-
-  const ok = await bcrypt.compare(user_pw, user.user_pw);
-  if (!ok) {
-    const err = new Error('Invalid credentials');
-    err.status = 401;
-    throw err;
-  }
-
-  const payload = { sub: user.idx, role: user.role || 'member' };
-  const accessToken = jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
-
-  return {
-    accessToken,
-    user: { idx: user.idx, user_id: user.user_id, role: user.role }
-  };
-}
-
-function verifyToken(token) {
+  const sql = 'INSERT INTO tb_user (email, password, name, created_at, updated_at) VALUES (?, ?, ?, NOW(), NOW())';
   try {
-    return jwt.verify(token, JWT_SECRET);
-  } catch (e) {
-    const err = new Error('Invalid token');
-    err.status = 401;
+    const result = await db.query(sql, [email, hashed, name || null]);
+    const insertId = result && result.insertId ? result.insertId : null;
+    if (!insertId) {
+      // Fallback: try to fetch by email
+      const user = await this.findByEmail(email);
+      if (!user) throw new Error('Failed to create user');
+      return user;
+    }
+    const rows = await db.query('SELECT id, email, name, created_at, updated_at FROM tb_user WHERE id = ? LIMIT 1', [insertId]);
+    return Array.isArray(rows) && rows.length ? rows[0] : null;
+  } catch (err) {
+    // bubble up DB errors (duplicate entry will have code ER_DUP_ENTRY)
     throw err;
   }
-}
-
-module.exports = {
-  register,
-  login,
-  verifyToken
 };

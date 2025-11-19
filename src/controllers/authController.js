@@ -1,33 +1,21 @@
-const { validationResult } = require('express-validator');
 const authService = require('../services/authService');
 
 exports.register = async (req, res, next) => {
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) return res.status(400).json({ errors: errors.array() });
-
-    const { user_id, user_pw, email, nickname } = req.body;
-    const user = await authService.register({ user_id, user_pw, email, nickname });
-    res.status(201).json({ idx: user.idx, user_id: user.user_id });
+    const { email, password, name } = req.body;
+    const created = await authService.createUser({ email, password, name });
+    // 반환 시 비밀번호 제거
+    const { password: _p, ...userSafe } = created;
+    return res.status(201).json(userSafe);
   } catch (err) {
-    next(err);
+    // 중복 등 명확한 에러코드 처리
+    if (err && err.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ message: 'Email already registered' });
+    }
+    if (err && err.status === 409) {
+      return res.status(409).json({ message: err.message || 'Conflict' });
+    }
+    console.error('register error:', err);
+    return next(err);
   }
-};
-
-exports.login = async (req, res, next) => {
-  try {
-    const { user_id, user_pw } = req.body;
-    const data = await authService.login({ user_id, user_pw });
-    res.json(data);
-  } catch (err) {
-    next(err);
-  }
-};
-
-exports.refresh = async (req, res, next) => {
-  res.status(501).json({ error: 'refresh token endpoint not implemented' });
-};
-
-exports.logout = async (req, res, next) => {
-  res.status(200).json({ message: 'logout no-op for JWT (implement blacklist if needed)' });
 };

@@ -5,7 +5,7 @@ const errorHandler = require('./src/middleware/errorHandler');
 const db = require('./src/db'); // 기존에 만든 db 풀
 
 const app = express();
-const port = process.env.PORT || 3000;
+const port = process.env.PORT || 3001;
 
 app.use(express.json());
 
@@ -16,18 +16,22 @@ app.use('/api/auth', authRoutes);
 
 app.use(errorHandler);
 
-// DB 체크 함수: 간단한 쿼리로 연결 여부 확인
+// DB 체크 함수: db.query가 rows 또는 OkPacket 을 반환하므로 이에 맞춰 처리
 async function checkDatabase() {
   try {
-    // 간단한 쿼리(데이터베이스에 따라 변경 가능)
-    const [rows] = await db.query('SELECT 1 AS ok');
-    return { ok: true, info: rows[0] };
+    const rows = await db.query('SELECT 1 AS ok');
+    // SELECT 쿼리면 rows는 배열
+    if (Array.isArray(rows) && rows.length > 0) {
+      return { ok: true, info: rows[0] };
+    }
+    // 어떤 드라이버는 다른 형태를 반환할 수 있으므로 기본 성공 처리
+    return { ok: true, info: rows };
   } catch (err) {
     return { ok: false, error: err };
   }
 }
 
-// 즉시 실행해서 DB 상태 확인 후 서버 시작 (DB 실패시에도 계속 시작하거나, 엄격 모드면 종료)
+// 즉시 실행해서 DB 상태 확인 후 서버 시작
 (async () => {
   const dbResult = await checkDatabase();
 
@@ -37,8 +41,6 @@ async function checkDatabase() {
     console.error(`DB connection: FAILED - ${dbResult.error && dbResult.error.message ? dbResult.error.message : dbResult.error}`);
   }
 
-  // 엄격 모드: DB 연결 실패 시 프로세스 종료 (원하면 활성화)
-  // .env에 DB_CHECK_STRICT=true 로 설정하면 실패 시 종료합니다.
   if (!dbResult.ok && process.env.DB_CHECK_STRICT === 'true') {
     console.error('DB_CHECK_STRICT is true -> exiting due to DB connection failure');
     process.exit(1);
