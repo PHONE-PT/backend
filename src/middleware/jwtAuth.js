@@ -1,25 +1,31 @@
+
 const jwt = require('jsonwebtoken');
 
-/**
- * JWT 인증 미들웨어
- * Authorization: Bearer <token>
- * 검증 후 req.user = { id, role, ... } 형태로 설정
- */
 module.exports = (req, res, next) => {
-  const auth = req.headers.authorization;
-  if (!auth || !auth.startsWith('Bearer ')) {
-    return res.status(401).json({ message: 'Unauthorized: No token' });
-  }
-  const token = auth.slice(7).trim();
   try {
-    const payload = jwt.verify(token, process.env.JWT_SECRET || 'change_this_secret');
-    // payload 안에 id, role 이 들어있다고 가정
+    const authHeader = (req.headers.authorization || '').toString();
+    if (!authHeader.toLowerCase().startsWith('bearer ')) {
+      return res.status(401).json({ message: 'Authorization header missing or malformed' });
+    }
+    const token = authHeader.slice(7).trim();
+    if (!token) return res.status(401).json({ message: 'Authorization header missing or malformed' });
+
+    const secret = process.env.JWT_SECRET || 'dev_secret';
+    const payload = jwt.verify(token, secret);
+
+    // Ensure payload contains id (or userId)
+    const id = payload.id ?? payload.userId;
+    if (!id) return res.status(401).json({ message: 'Invalid token payload' });
+
     req.user = {
-      id: payload.id,
-      role: payload.role
+      id: Number(id),
+      role: payload.role ?? 'user',
     };
-    next();
+
+    return next();
   } catch (err) {
-    return res.status(401).json({ message: 'Unauthorized: Invalid token' });
+    // For debugging in development you can console.error(err)
+    // console.error('JWT verify error:', err && err.name, err && err.message);
+    return res.status(401).json({ message: 'Invalid or expired token' });
   }
 };

@@ -1,7 +1,3 @@
-/**
- * 권한 검사 미들웨어
- * req.user 가 jwtAuth에 의해 설정되어 있다고 가정
- */
 
 exports.selfOrAdmin = (req, res, next) => {
   const user = req.user;
