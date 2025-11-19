@@ -1,17 +1,25 @@
-const authService = require('../services/authService');
+const jwt = require('jsonwebtoken');
 
-module.exports = function jwtAuth(req, res, next) {
-  const authHeader = req.headers.authorization || '';
-  const parts = authHeader.split(' ');
-  if (parts.length !== 2 || parts[0] !== 'Bearer') {
-    return res.status(401).json({ error: 'Authorization header required: Bearer <token>' });
+/**
+ * JWT 인증 미들웨어
+ * Authorization: Bearer <token>
+ * 검증 후 req.user = { id, role, ... } 형태로 설정
+ */
+module.exports = (req, res, next) => {
+  const auth = req.headers.authorization;
+  if (!auth || !auth.startsWith('Bearer ')) {
+    return res.status(401).json({ message: 'Unauthorized: No token' });
   }
-  const token = parts[1];
+  const token = auth.slice(7).trim();
   try {
-    const payload = authService.verifyToken(token);
-    req.user = { id: payload.sub, role: payload.role };
-    return next();
+    const payload = jwt.verify(token, process.env.JWT_SECRET || 'change_this_secret');
+    // payload 안에 id, role 이 들어있다고 가정
+    req.user = {
+      id: payload.id,
+      role: payload.role
+    };
+    next();
   } catch (err) {
-    return res.status(err.status || 401).json({ error: err.message || 'Unauthorized' });
+    return res.status(401).json({ message: 'Unauthorized: Invalid token' });
   }
 };
