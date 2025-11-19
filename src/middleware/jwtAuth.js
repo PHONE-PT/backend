@@ -1,17 +1,22 @@
-const authService = require('../services/authService');
+const jwt = require('jsonwebtoken');
+require('dotenv').config();
 
-module.exports = function jwtAuth(req, res, next) {
-  const authHeader = req.headers.authorization || '';
-  const parts = authHeader.split(' ');
-  if (parts.length !== 2 || parts[0] !== 'Bearer') {
-    return res.status(401).json({ error: 'Authorization header required: Bearer <token>' });
-  }
-  const token = parts[1];
+module.exports = (req, res, next) => {
   try {
-    const payload = authService.verifyToken(token);
-    req.user = { id: payload.sub, role: payload.role };
+    const authHeader = (req.headers.authorization || '').toString();
+    if (!authHeader.toLowerCase().startsWith('bearer ')) {
+      return res.status(401).json({ message: 'Authorization header missing or malformed' });
+    }
+    const token = authHeader.slice(7).trim();
+    const secret = process.env.JWT_SECRET || 'dev_secret';
+    const payload = jwt.verify(token, secret);
+    // normalize req.user
+    req.user = {
+      id: payload.id,
+      user_id: payload.user_id,
+    };
     return next();
   } catch (err) {
-    return res.status(err.status || 401).json({ error: err.message || 'Unauthorized' });
+    return res.status(401).json({ message: 'Invalid or expired token' });
   }
 };

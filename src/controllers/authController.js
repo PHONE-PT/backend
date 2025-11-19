@@ -2,20 +2,50 @@ const authService = require('../services/authService');
 
 exports.register = async (req, res, next) => {
   try {
-    const { email, password, name } = req.body;
-    const created = await authService.createUser({ email, password, name });
-    // 반환 시 비밀번호 제거
-    const { password: _p, ...userSafe } = created;
-    return res.status(201).json(userSafe);
+    const { user_id, user_pw, email, nickname } = req.body;
+    const user = await authService.register({ user_id, user_pw, email, nickname });
+    // hide sensitive fields
+    const { password, refresh_token, ...safe } = user;
+    return res.status(201).json(safe);
   } catch (err) {
-    // 중복 등 명확한 에러코드 처리
     if (err && err.code === 'ER_DUP_ENTRY') {
-      return res.status(409).json({ message: 'Email already registered' });
+      return res.status(409).json({ message: 'User already exists' });
     }
-    if (err && err.status === 409) {
-      return res.status(409).json({ message: err.message || 'Conflict' });
+    if (err && err.status) {
+      return res.status(err.status).json({ message: err.message });
     }
-    console.error('register error:', err);
-    return next(err);
+    next(err);
+  }
+};
+
+exports.login = async (req, res, next) => {
+  try {
+    const { user_id, user_pw } = req.body;
+    const tokens = await authService.login({ user_id, user_pw });
+    return res.json(tokens);
+  } catch (err) {
+    if (err && err.status) return res.status(err.status).json({ message: err.message });
+    next(err);
+  }
+};
+
+exports.refresh = async (req, res, next) => {
+  try {
+    const { refreshToken } = req.body;
+    const tokens = await authService.refresh(refreshToken);
+    return res.json(tokens);
+  } catch (err) {
+    if (err && err.status) return res.status(err.status).json({ message: err.message });
+    next(err);
+  }
+};
+
+exports.logout = async (req, res, next) => {
+  try {
+    const { refreshToken } = req.body;
+    await authService.logout(refreshToken);
+    return res.json({ ok: true });
+  } catch (err) {
+    next(err);
   }
 };
